@@ -1,0 +1,108 @@
+rules_version = '2';
+
+// TANVI cloud sync rules.
+// Paste into Firebase console -> Firestore Database -> Rules, or deploy
+// with `firebase deploy --only firestore:rules` once the CLI is installed.
+//
+// Model: a "space" document holds the member user ids. All sync records
+// live in subcollections under the space and are readable/writable only by
+// members. Devices join by pairing: a new device creates a short-lived
+// pairing document showing a 6-digit code; an already-signed-in phone
+// scans it, adds both users to the space members, and approves the pairing.
+//
+// Treat a pairing code like a Wi-Fi password: anyone who sees it within
+// its 10-minute window can join the space (by design — the TV user shows
+// it deliberately and confirms on the phone side).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMember(spaceId) {
+      return signedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/spaces/$(spaceId)).data.members;
+    }
+
+    match /spaces/{spaceId} {
+      // Create a space with yourself as the first member.
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members.size() <= 10;
+
+      // Read a space if you are already a member.
+      allow get: if signedIn()
+        && request.auth.uid in resource.data.members;
+
+      // Find-my-space query on sign-in (array-contains own uid, limit 1).
+      // Returns only a document id + member list; record data stays gated
+      // by the subcollection rules below.
+      allow list: if signedIn();
+
+      // Members may update freely. A signed-in approver may also add
+      // themselves (and the pairing device) to a space in a members-only
+      // update that grows the list by at most two.
+      allow update: if signedIn() && (
+        request.auth.uid in resource.data.members
+        || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && request.auth.uid in request.resource.data.members
+          && request.resource.data.members.size() <= 10
+          && request.resource.data.members.size() <= resource.data.members.size() + 2
+        )
+      );
+
+      // Space owner/device members may delete the space itself (after
+      // clearing its subcollections) via "Delete cloud data" in the app.
+      allow delete: if signedIn()
+        && request.auth.uid in resource.data.members;
+
+      // history / watchlist / collections / followedShows / downloads /
+      // tombstones / meta — members only.
+      match /{document=**} {
+        allow read, write: if isMember(spaceId);
+      }
+    }
+
+    match /pairing/{code} {
+      // New device creates a pending pairing valid for 10 minutes.
+      allow create: if signedIn()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.expiresAt > request.time.toMillis();
+
+      // Read by exact code only (no listing), and only while unexpired.
+      // Nonexistent codes must also be readable (exists == false) so the
+      // client can check a freshly generated code is free: resource.data
+      // on a missing document would otherwise deny the get outright.
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/pairing/$(code))
+          || resource.data.expiresAt > request.time.toMillis()
+        );
+      allow list: if false;
+
+      // Approve: pending -> approved, by a user who is already a member of
+      // the target space (the phone adds itself first, then approves).
+      // QR-first pairing: the TV creates the request with no spaceId; the
+      // approving phone (signed in with the email account that owns the
+      // sync space) attaches its own spaceId in this same update and must
+      // already be a member of that space. Legacy pairings already carry
+      // a (TV-created) spaceId and are approved against it as before.
+      allow update: if signedIn()
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'approved'
+        && resource.data.expiresAt > request.time.toMillis()
+        && (
+          (('spaceId' in resource.data && resource.data.spaceId is string
+            && request.auth.uid in get(/databases/$(database)/documents/spaces/$(resource.data.spaceId)).data.members))
+          || ((!('spaceId' in resource.data) || resource.data.spaceId == null)
+            && request.resource.data.spaceId is string
+            && request.auth.uid in get(/databases/$(database)/documents/spaces/$(request.resource.data.spaceId)).data.members)
+        );
+
+      allow delete: if signedIn();
+    }
+  }
+}

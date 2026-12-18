@@ -1,0 +1,7 @@
+name = "tanvi-ota"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[r2_buckets]]
+binding = "OTA_BUCKET"
+bucket_name = "tanvi-ota"
