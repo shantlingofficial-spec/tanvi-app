@@ -230,7 +230,7 @@ export const checkForUpdate = async (
     if (showToast) showAppDialog({title: 'iOS updates', message: 'Install a newer signed TANVI build using the same signing service or TestFlight you used to install this version.', actions: [{label: 'OK'}]});
     setUpdateLoading(false); return false;
   }
-  const githubRepository = String(Constants.expoConfig?.extra?.githubRepository || '').trim();
+  const githubRepository = String(Constants.expoConfig?.extra?.githubRepository || 'shantlingofficial-spec/tanvi-app').trim();
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepository)) {
     if (showToast) showAppDialog({title: 'Updates not configured', message: 'Set ASTER_GITHUB_REPO to your own owner/repository before checking for app releases.', actions: [{label: 'OK'}]});
     setUpdateLoading(false); return false;
