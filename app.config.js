@@ -181,7 +181,7 @@ module.exports = () => {
           : {}),
         googleServicesFile: './google-services.json',
         package: PACKAGE_NAME,
-        versionCode: 233,
+        versionCode: 234,
         permissions: [
           'FOREGROUND_SERVICE',
           'FOREGROUND_SERVICE_DATA_SYNC',
